@@ -485,7 +485,7 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
     local SORTABLE = true
     local columns = {
         [COLUMN_IDX_CHECKBOX]   = Column('Selection', 30,  0, SelectButton,         false, SelectAllButton, not SORTABLE),
-        [COLUMN_IDX_INDEX]      = Column('Index',     30, 16, Right,                 '##',             nil,     SORTABLE),
+        [COLUMN_IDX_INDEX]      = Column('Index',     30, 16, Right,                   '',             nil, not SORTABLE),
         [COLUMN_IDX_STATE]      = Column('State',     55, 16, ToggleButton,       'State',     StateHeader,     SORTABLE),
         [COLUMN_IDX_TITLE]      = Column('Name',     260,  8, Title,        'Addon Title',     TitleHeader,     SORTABLE),
         [COLUMN_IDX_AUTHOR]     = Column('Author',   304, 16, Left,              'Author',             nil,     SORTABLE),
@@ -687,7 +687,7 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
 	end
     local postSetupCallback = function(rowControl, dataEntryData, scrollList)
 		-- rowControl:GetNamedChild('Index'):SetText(rowControl.index)
-		rowControl:GetNamedChild('Index'):SetText(rowControl.index - 1 - math.floor(rowControl.dataEntry.typeId / 2))
+		rowControl:GetNamedChild('Index'):SetText(rowControl.index - self.sectionsBefore[rowControl.dataEntry.typeId])
         -- TODO: brittle, redo with proper indicies
 
         -- TODO: extract, make funtion to update based on `data[COLUMN_IDX_CHECKBOX]`
@@ -975,9 +975,13 @@ local function containsAny(iterable, hashMap)
     end
 end
 
+local SECTION_STATS_TEMPLATE_STRING = ' (%d/%d)'
 function addon:Update()
     -- local data = {}
     local data = self.scroll:GetDataList()
+
+    local tmp = {}
+    self.sectionStats = tmp
 
     local searchText = self.filters.searchText
 
@@ -991,7 +995,7 @@ function addon:Update()
 
     local visibleTags = {}
     local showLibraries = self.chsv.showLibraries
-    local header1, header2, header3
+    local section1, section2, section3
     local function addAddon(index)
         local addonData = self.addonList[index]
         local name, title, author, description, enabled, state, isOutOfDate, isLibrary = ADDON_MANAGER:GetAddOnInfo(index)
@@ -999,10 +1003,22 @@ function addon:Update()
         local typeId
         if isLibrary then
             typeId = 3
-            header3 = true
-        else
+            section3 = true
+        elseif false then
             typeId = 1
-            header1 = true
+            section1 = true
+        else
+            typeId = 2
+            section2 = true
+        end
+
+        if not tmp[typeId] then
+            tmp[typeId] = {0, 0}
+        end
+
+        tmp[typeId][1] = tmp[typeId][1] + 1
+        if enabled then
+            tmp[typeId][2] = tmp[typeId][2] + 1
         end
 
         if self.rolledUpSections[typeId] then return end
@@ -1039,9 +1055,9 @@ function addon:Update()
         -- TODO: remove early exit if I ever decide to return to `grayedOut` rework
         if not shouldShow then return end
 
-        if isLibrary and not showLibraries then
-            return
-        end
+        -- if isLibrary and not showLibraries then
+        --     return
+        -- end
 
         local grayedOut = false
         if searchText then
@@ -1112,38 +1128,58 @@ function addon:Update()
     end
 
     local text
-    if self.selectedPreset then
-        text = ('Add-ons in the %s preset'):format(self.selectedPreset)
-    else
-        text = 'Add-ons'
+    if section1 then
+        if self.selectedPreset then
+            text = ('Already in the %s preset'):format(self.selectedPreset)
+        end
+
+        text = _addRollUpDownIcon(1, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[1][2], self.sectionStats[1][1])
+
+        data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 1, text = text})  -- TODO: isHeader not used atm
     end
 
-    text = _addRollUpDownIcon(1, text)
-
-    data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 1, text = text})  -- TODO: isHeader not used atm
-
-    if header2 then
+    if section2 then
         if self.selectedPreset then
             text = ('Add-ons not in preset'):format(self.selectedPreset)
+        else
+            text = 'Add-ons'
         end
 
         text = _addRollUpDownIcon(2, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[2][2], self.sectionStats[2][1])
 
         data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 2, text = text})
     end
 
-    if header3 then
+    if section3 then
         -- TODO: isHeader not used atm
         -- TODO: create header once
         -- TODO: make special Table API to create headers like this
 
         text = 'Libraries'
         text = _addRollUpDownIcon(3, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[3][2], self.sectionStats[3][1])
 
         data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 3, text = text})
     end
 
     -- self.scroll:Update(1, data)
+
+    local function _f(...)
+        local counter = 0
+        local output = {...}
+        for i = 1, #output do
+            if output[i] then
+                counter = counter + 1
+            end
+            output[i] = counter
+        end
+
+        return output
+    end
+
+    self.sectionsBefore = _f(section1, section2, section3)
 
     self.scroll:Commit()
 end
