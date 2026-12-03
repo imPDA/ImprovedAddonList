@@ -154,8 +154,8 @@ local COLUMN_IDX_INDEX = 2
 local COLUMN_IDX_STATE = 3
 local COLUMN_IDX_TITLE = 4
 local COLUMN_IDX_AUTHOR = 5
-local COLUMN_IDX_TYPE = 6
-local COLUMN_IDX_TAGS = 7
+local COLUMN_IDX_TYPE = 5
+local COLUMN_IDX_TAGS = 6
 
 function addon:CreateTable()
     local Label = LibScrollList.Label
@@ -421,21 +421,50 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
         end
     end
 
-    local function selectButtonCallback(bttn)
-        local data = bttn:GetParent():GetParent().dataEntry.data
-        local index = data[COLUMN_IDX_INDEX]
+    local function selectButtonCallback(bttn, button, ctrl, alt, shift, command)
+        if button ~= MOUSE_BUTTON_INDEX_LEFT then return end
 
-        local newSelected = not self.selectedAddons[index]
-        self.selectedAddons[index] = newSelected
+        local row = bttn:GetParent():GetParent()
+        local rowData = row.dataEntry.data
+        local addonIndex = rowData[COLUMN_IDX_INDEX]
 
-        if newSelected then
-            bttn:SetState(BSTATE_PRESSED, true)
+        local newSelected = not self.selectedAddons[addonIndex]
+        self.selectedAddons[addonIndex] = newSelected
+
+        if shift and newSelected and self.lastSelectedRowIndex then
+            local scrollData = ZO_ScrollList_GetDataList(self.scroll.scroll)
+
+            local direction = 1
+            if self.lastSelectedRowIndex > addonIndex then
+                direction = -1
+            end
+
+            for i = self.lastSelectedRowIndex + direction, row.index - direction, direction do
+                local entry = scrollData[i]
+                if entry.typeId < self.SECTION_HEADER_TYPE then
+                    self.selectedAddons[entry.data[COLUMN_IDX_INDEX]] = true
+                end
+            end
+
+            self:Update()
         else
-            bttn:SetState(BSTATE_NORMAL, false)
+            -- simplified route to select/deselect only one row
+            if newSelected then
+                bttn:SetState(BSTATE_PRESSED, true)
+            else
+                bttn:SetState(BSTATE_NORMAL, false)
+            end
+
+            rowData[COLUMN_IDX_CHECKBOX] = newSelected
+            bttn:GetParent():GetParent().hightlight:SetHidden(not newSelected)  -- TODO: extract, make function to update based on `data[COLUMN_IDX_CHECKBOX]`
         end
 
-        data[COLUMN_IDX_CHECKBOX] = newSelected
-        bttn:GetParent():GetParent().hightlight:SetHidden(not newSelected)  -- TODO: extract, make function to update based on `data[COLUMN_IDX_CHECKBOX]`
+        if newSelected then
+            self.lastSelectedRowIndex = row.index
+        else
+            -- TODO: there must be more places where I have to do it, on every `Update` for example
+            self.lastSelectedRowIndex = nil
+        end
     end
 
     local function selectAllButtonCallback(bttn)
@@ -446,7 +475,7 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
         if selectAll then
             bttn:SetState(BSTATE_PRESSED, true)
 
-            local data = self.scroll.scroll.data
+            local data = ZO_ScrollList_GetDataList(self.scroll.scroll)
             for i = 1, #data do
                 local index = data[i].data[COLUMN_IDX_INDEX]
                 if index then  -- TODO: maybe there is a better way to do so? It is a side effect of multi type table
@@ -488,7 +517,7 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
         [COLUMN_IDX_INDEX]      = Column('Index',     30, 16, Right,                   '',             nil, not SORTABLE),
         [COLUMN_IDX_STATE]      = Column('State',     55, 16, ToggleButton,       'State',     StateHeader,     SORTABLE),
         [COLUMN_IDX_TITLE]      = Column('Name',     260,  8, Title,        'Addon Title',     TitleHeader,     SORTABLE),
-        [COLUMN_IDX_AUTHOR]     = Column('Author',   304, 16, Left,              'Author',             nil,     SORTABLE),
+     -- [COLUMN_IDX_AUTHOR]     = Column('Author',   304, 16, Left,              'Author',             nil,     SORTABLE),
         [COLUMN_IDX_TYPE]       = Column('Type',      60,  0, Library,                  1,             nil,     SORTABLE),
         [COLUMN_IDX_TAGS]       = Column('Tags',     175,  0, Tags,                'Tags',     RightHeader,     SORTABLE),
     }
@@ -599,16 +628,19 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
 
         local selected = data[COLUMN_IDX_CHECKBOX]
 
+        local addTags = {}
+        local removeTags = {}
+
         for tagName in pairs(self.tags) do
             local addonTags = self.addonTags[addonName]
             local alreadyTagged = contains(tagName, addonTags)
 
-            local text
-            if alreadyTagged then
-                text = ('Remove tag \'%s\'%s'):format(tagName, selected and ' (|c00FF00from all selected|r)' or '')
-            else
-                text = ('Add tag \'%s\'%s'):format(tagName, selected and ' (|c00FF00to all selected|r)' or '')
-            end
+            -- local text
+            -- if alreadyTagged then
+            --     text = ('Remove tag \'%s\'%s'):format(tagName, selected and ' (|c00FF00from all selected|r)' or '')
+            -- else
+            --     text = ('Add tag \'%s\'%s'):format(tagName, selected and ' (|c00FF00to all selected|r)' or '')
+            -- end
 
             local function updateThisAddonTags()
                 if alreadyTagged then
@@ -638,13 +670,30 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
                 self:RefreshTagFilterChoices()
             end
 
-            AddCustomMenuItem(text, selected and updateSelectedAddonsTags or updateThisAddonTags)
+            if alreadyTagged then
+                removeTags[#removeTags+1] = {
+                    label = tagName,
+                    callback = selected and updateSelectedAddonsTags or updateThisAddonTags
+                }
+            else
+                addTags[#addTags+1] = {
+                    label = tagName,
+                    callback = selected and updateSelectedAddonsTags or updateThisAddonTags
+                }
+            end
+
+            -- AddCustomMenuItem(text, selected and updateSelectedAddonsTags or updateThisAddonTags)
         end
 
-        if next(self.tags) then
-            AddCustomMenuItem(LibCustomMenu.DIVIDER)
+        if #addTags > 0 then
+            AddCustomSubMenuItem(('Add tag%s'):format(selected and ' (|c00FF00to all selected|r)' or ''), addTags)
         end
-        AddCustomMenuItem('+ Create a new tag', function()
+
+        if #removeTags > 0 then
+            AddCustomSubMenuItem(('Remove tag%s'):format(selected and ' (|c00FF00from all selected|r)' or ''), removeTags)
+        end
+
+        AddCustomMenuItem('Create a new tag', function()
             self:ShowCreateTagDialog()
         end)
 
@@ -663,6 +712,18 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
                     local dependantAddonIndex = self.nameToIndex[dependantAddonName]
                     ADDON_MANAGER:SetAddOnEnabled(dependantAddonIndex, false)
                 end
+                self:Update()
+            end)
+        end
+
+        if self.selectedAddons[addonIndex] then
+            AddCustomMenuItem('Add selected to current preset', function()
+                self:AddSelectedToCurrentPreset()
+                self:Update()
+            end)
+
+            AddCustomMenuItem('Remove selected from current preset', function()
+                self:RemoveSelectedFromCurrentPreset()
                 self:Update()
             end)
         end
@@ -701,51 +762,114 @@ Tip: If dependencies are turned |cB3B3B3OFF|r, click on the button to turn them 
     myTable:AddDataType(1, columns, 32, postCreateCallback, postSetupCallback)  -- dataType, list of columns, heigth
     myTable:SetMulticolumnSortingEnabled(true)
     myTable:SetDefaultSortingCriteria(
-        6, ZO_SORT_ORDER_UP,
-        3, ZO_SORT_ORDER_UP,
-        4, ZO_SORT_ORDER_UP
+        COLUMN_IDX_TYPE,  ZO_SORT_ORDER_UP,
+        COLUMN_IDX_STATE, ZO_SORT_ORDER_UP,
+        COLUMN_IDX_TITLE, ZO_SORT_ORDER_UP
+    )
+    myTable:SetTiebreakers(
+        COLUMN_IDX_TITLE, ZO_SORT_ORDER_UP,
+        COLUMN_IDX_INDEX, ZO_SORT_ORDER_UP
     )
 
     myTable:AddDataType(2, columns, 32, postCreateCallback, postSetupCallback)
     myTable:AddDataType(3, columns, 32, postCreateCallback, postSetupCallback)
 
-    local HEADER_TYPE = 4
+    local SECTION_HEADER_TYPE = 4
+    local SECTION_MORE_INFO_TYPE = 5
+    self.SECTION_HEADER_TYPE = SECTION_HEADER_TYPE
+    self.SECTION_MORE_INFO_TYPE = SECTION_MORE_INFO_TYPE
 
     local function postCreateHeaderCallback(ctrl)
-        ctrl:SetFont('ZoFontWinH2')
-        ctrl:SetVerticalAlignment(TEXT_ALIGN_CENTER)
-
         ctrl:SetHandler('OnMouseDown', function()
             local data = ctrl.dataEntry.data
             self.rolledUpSections[data.typeId] = not self.rolledUpSections[data.typeId]
             self:Update()
         end)
+
+        local label = ctrl:GetChild(1)
+        label:SetMouseEnabled(true)
+        -- ZO_SelectableLabel_OnInitialized(label)
+        -- label:SetHandler('OnMouseEnter', ZO_SelectableLabel_OnMouseEnter)
+        -- label:SetHandler('OnMouseExit', ZO_SelectableLabel_OnMouseExit)
+
+        label:SetHandler('OnMouseEnter', function()
+            label:SetColor(GetInterfaceColor(INTERFACE_COLOR_TYPE_TEXT_COLORS, INTERFACE_TEXT_COLOR_HIGHLIGHT))
+        end)
+
+        label:SetHandler('OnMouseExit', function()
+            label:SetColor(GetInterfaceColor(INTERFACE_COLOR_TYPE_TEXT_COLORS, INTERFACE_TEXT_COLOR_NORMAL))
+        end)
+
+        ZO_PostHookHandler(ctrl, 'OnMouseEnter', function(...) ZO_PropagateHandlerFromControl(label, 'OnMouseEnter', ...) end)
+        ZO_PostHookHandler(ctrl, 'OnMouseExit', function(...) ZO_PropagateHandlerFromControl(label, 'OnMouseExit', ...) end)
     end
 
-    local function postSetupHeaderCallback(ctrl)
-        local data = ctrl.dataEntry.data
-        -- ctrl:SetText('Header '..data.typeId)
-        ctrl:SetText(data.text)
-    end
+    -- local function postSetupHeaderCallback(ctrl)
+    --     local data = ctrl.dataEntry.data
+    --     -- ctrl:SetText('Header '..data.typeId)
+    --     ctrl:SetText(data.text)
+    -- end
 
-    myTable:AddDataType(HEADER_TYPE, {}, 32, postCreateHeaderCallback, postSetupHeaderCallback)
+    local SectionHeaderLabel = Label({
+        SetFont = {'ZoFontWinH3'},  -- ZoFontWinH2
+        SetVerticalAlignment = {TEXT_ALIGN_CENTER},
+        SetWrapMode = {TEXT_WRAP_MODE_ELLIPSIS},
+        SetMaxLineCount = {1},
+        SetColor = {GetInterfaceColor(INTERFACE_COLOR_TYPE_TEXT_COLORS, INTERFACE_TEXT_COLOR_NORMAL)},
+    })
+
+    myTable:AddDataType(
+        SECTION_HEADER_TYPE,
+        {
+            Column('Text', 500, 42, SectionHeaderLabel),
+        },
+        36,
+        postCreateHeaderCallback
+        -- postSetupHeaderCallback
+    )
+
+    local SectionMoreInfoLabel = Label({
+        SetFont = {'ZoFontChat'},
+        SetVerticalAlignment = {TEXT_ALIGN_CENTER},
+        SetWrapMode = {TEXT_WRAP_MODE_ELLIPSIS},
+        SetMaxLineCount = {1},
+        SetColor = {.6, .6, .6},
+    })
+
+    myTable:AddDataType(
+        SECTION_MORE_INFO_TYPE,
+        {
+            Column('Text', 500, 64, SectionMoreInfoLabel),
+        },
+        28
+    )
 
     myTable:SetSortComparator(function(left, right)
-        local lGroup = (left.typeId == HEADER_TYPE) and left.data.typeId or left.typeId
-        local rGroup = (right.typeId == HEADER_TYPE) and right.data.typeId or right.typeId
+        local lGroup = left.data.typeId or left.typeId
+        local rGroup = right.data.typeId or right.typeId
 
         if lGroup ~= rGroup then
             return lGroup < rGroup
         end
 
-        local lIsHeader = left.typeId == HEADER_TYPE
-        local rIsHeader = right.typeId == HEADER_TYPE
+        local lIsHeader = left.typeId == SECTION_HEADER_TYPE
+        local rIsHeader = right.typeId == SECTION_HEADER_TYPE
         if lIsHeader ~= rIsHeader then
             return lIsHeader
         end
 
         if lIsHeader then
             return false
+        end
+
+        local lIsMoreInfo = left.typeId == SECTION_MORE_INFO_TYPE
+        local rIsMoreInfo = right.typeId == SECTION_MORE_INFO_TYPE
+        if lIsMoreInfo ~= rIsMoreInfo then
+            return not lIsMoreInfo
+        end
+
+        if lIsMoreInfo then
+            return true
         end
 
         return myTable:DefaultSortCompare(left, right)
@@ -773,12 +897,58 @@ function addon:SelectActive()
 
     for i = 1, #data do
         local addonIndex = data[i].data[COLUMN_IDX_INDEX]
-        if select(5, ADDON_MANAGER:GetAddOnInfo(addonIndex)) then
-            self.selectedAddons[addonIndex] = true
+        if addonIndex then
+            if select(5, ADDON_MANAGER:GetAddOnInfo(addonIndex)) then
+                self.selectedAddons[addonIndex] = true
+            end
         end
     end
 
     self:Update()
+end
+
+function addon:AddSelectedToCurrentPreset()
+    local data = ZO_ScrollList_GetDataList(self.scroll.scroll)
+    local currentPreset = self:GetCurrentPreset()
+
+    if not currentPreset then return end  -- TODO: create new preset or choose from existing
+
+    for i = 1, #data do
+        local data_ = data[i].data
+        if not data_.typeId then
+            -- local isChecked = data_[COLUMN_IDX_CHECKBOX]  -- TODO: check if data updated
+            local addonIndex = data_[COLUMN_IDX_INDEX]
+            local isChecked = self.selectedAddons[addonIndex]
+
+            if isChecked then
+                local addonName = ADDON_MANAGER:GetAddOnInfo(addonIndex)
+                currentPreset[addonName] = true
+                self.selectedAddons[addonIndex] = false  -- TODO: API to remove all selections?
+            end
+        end
+    end
+end
+
+function addon:RemoveSelectedFromCurrentPreset()
+    local data = ZO_ScrollList_GetDataList(self.scroll.scroll)
+    local currentPreset = self:GetCurrentPreset()
+
+    if not currentPreset then return end  -- TODO: create new preset or choose from existing
+
+    for i = 1, #data do
+        local data_ = data[i].data
+        if not data_.typeId then
+            -- local isChecked = data_[COLUMN_IDX_CHECKBOX]  -- TODO: check if data updated
+            local addonIndex = data_[COLUMN_IDX_INDEX]
+            local isChecked = self.selectedAddons[addonIndex]
+
+            if isChecked then
+                local addonName = ADDON_MANAGER:GetAddOnInfo(addonIndex)
+                currentPreset[addonName] = nil
+                self.selectedAddons[addonIndex] = false  -- TODO: API to remove all selections?
+            end
+        end
+    end
 end
 
 function addon:InitializeTagFilter()
@@ -826,6 +996,145 @@ function addon:InitializeTagFilter()
     self.tagFilterCallback = callback
 
     self:RefreshTagFilterChoices()
+end
+
+function addon:InitializePresetControls()
+    local IGNORE_CALLBACK = true
+
+    local presets = self.tlc:GetNamedChild('HeadPresets')
+
+    local createPreset = presets:GetNamedChild('CreateButton')
+    local deletePreset = presets:GetNamedChild('DeleteButton')
+
+    local deselectPreset = presets:GetNamedChild('DeselectButton')
+    local editPreset = presets:GetNamedChild('EditButton')
+    -- local editPreset = presets:GetNamedChild('EditButton')
+
+    local function _setPresetButtonsHidden(hidden)
+        deselectPreset:SetHidden(hidden)
+        editPreset:SetHidden(hidden)
+        deletePreset:SetHidden(hidden)
+    end
+
+    local comboBox = ZO_ComboBox_ObjectFromContainer(presets:GetNamedChild('Dropdown'))
+
+    -- comboBox:SetSortsItems(false)
+    comboBox:SetFont('ZoFontWinT1')
+    comboBox:SetSpacing(4)
+
+    local function _onPresetSelected(ctrl, entryName)
+        self.chsv.presetName = entryName
+
+        _setPresetButtonsHidden(false)
+
+        self:Update()
+    end
+
+    local function _fillDropdown()
+        for presetName in pairs(self.presets) do
+            local ie = comboBox:CreateItemEntry(presetName, _onPresetSelected)
+            comboBox:AddItem(ie)
+        end
+    end
+
+    _fillDropdown()
+    if self.chsv.presetName then
+        comboBox:SetSelectedItemByEval(
+            function(entry) return entry.name == self.chsv.presetName end,
+            IGNORE_CALLBACK
+        )
+
+        _setPresetButtonsHidden(false)
+    end
+
+
+    local function _createPreset(presetName)
+        if self.presets[presetName] then return end
+        self.presets[presetName] = {}
+        local ie = comboBox:CreateItemEntry(presetName, _onPresetSelected)
+        comboBox:AddItem(ie)
+        comboBox:SelectItem(ie)
+    end
+
+    local function _deselectPreset()
+        self.chsv.presetName = nil
+
+        comboBox:ClearItems()
+        _fillDropdown()
+
+        _setPresetButtonsHidden(true)
+
+        self:Update()
+    end
+
+    local function _deletePreset(presetName)
+        self.presets[presetName] = nil
+        _deselectPreset()
+    end
+
+    deselectPreset:SetHandler('OnClicked', _deselectPreset)
+    createPreset:SetHandler('OnClicked', function() ZO_Dialogs_ShowDialog(self.createPresetDialog) end)
+    deletePreset:SetHandler('OnClicked', function()
+        ZO_Dialogs_ShowDialog(self.deletePresetConfirmationDialog, { presetName = self.chsv.presetName })
+    end)
+
+    self.createPresetDialog = 'IMP_ImprovedAddonList_CREATE_PRESET_DIALOG'
+
+    ZO_Dialogs_RegisterCustomDialog(self.createPresetDialog, {
+        title = { text = 'Create Preset' },
+        mainText = { text = 'Enter a new preset name:' },
+        editBox = {
+            maxInputCharacters = 64,
+        },
+        buttons = {
+            [1] = {
+                text = SI_DIALOG_ACCEPT,
+                callback = function(dialog)
+                    local newPreset = ZO_Dialogs_GetEditBoxText(dialog)
+                    if not newPreset or newPreset == '' then return end
+
+                    _createPreset(newPreset)
+                end,
+            },
+            [2] = { text = SI_DIALOG_CANCEL },
+        },
+    })
+
+    self.deletePresetConfirmationDialog = 'IMP_ImprovedAddonList_DELETE_PRESET_CONFIRMATION_DIALOG'
+
+    ZO_Dialogs_RegisterCustomDialog(self.deletePresetConfirmationDialog, {
+        title = { text = 'Preset Deletion Confirmation' },
+        mainText = {
+            text = function(dialog)
+                local data = dialog.data
+                return ('Do you want to delete "%s" preset?'):format(data.presetName)
+            end
+        },
+        -- editBox = {
+        --     maxInputCharacters = 64,
+        -- },
+        buttons = {
+            [1] = {
+                text = SI_DIALOG_CONFIRM,
+                callback = function(dialog)
+                    local data = dialog.data
+                    _deletePreset(data.presetName)
+                end,
+            },
+            [2] = { text = SI_DIALOG_CANCEL },
+        },
+    })
+
+    -- function()
+    --     local presetName = self.chsv.presetName
+
+    --     if comboBox:GetSelectedItemData().name ~= presetName then
+    --         error(('Mismatch while deleting preset: UI - %s, internal - %s')
+    --         :format(comboBox:GetSelectedItemData().name, presetName))
+    --     end
+
+    --     _deletePreset(presetName)
+    -- end
 end
 
 local ERROR_STATE = {
@@ -993,6 +1302,12 @@ function addon:Update()
         end
     end
 
+    local currentPreset = self:GetCurrentPreset()
+    local presetName = self.chsv.presetName
+    -- local presetName = 'TEST'
+
+    local includedStats = {0, 0, 0}
+
     local visibleTags = {}
     local showLibraries = self.chsv.showLibraries
     local section1, section2, section3
@@ -1004,7 +1319,7 @@ function addon:Update()
         if isLibrary then
             typeId = 3
             section3 = true
-        elseif false then
+        elseif currentPreset and currentPreset[name] then
             typeId = 1
             section1 = true
         else
@@ -1092,11 +1407,13 @@ function addon:Update()
                 index,
                 __getState(enabled, state),
                 finalTitle,
-                finalAuthor,  -- TODO: can save to addonData data which will never change to avoid calls
+             -- finalAuthor,  -- TODO: can save to addonData data which will never change to avoid calls
                 isLibrary and 1 or 0,
                 finalTags,
             }
         )
+
+        includedStats[typeId] = includedStats[typeId] + 1
 
         --[[
         data[#data+1] = {
@@ -1116,56 +1433,6 @@ function addon:Update()
         addAddon(a)
     end
 
-    local function _addRollUpDownIcon(section, text)
-        local icon
-        if self.rolledUpSections[section] then
-            icon = zo_iconFormat('/esoui/art/buttons/gamepad/gp_plus.dds', 16, 16)
-        else
-            icon = zo_iconFormat('/esoui/art/buttons/gamepad/gp_minus.dds', 16, 16)
-        end
-
-        return icon..' '..text
-    end
-
-    local text
-    if section1 then
-        if self.selectedPreset then
-            text = ('Already in the %s preset'):format(self.selectedPreset)
-        end
-
-        text = _addRollUpDownIcon(1, text)
-        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[1][2], self.sectionStats[1][1])
-
-        data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 1, text = text})  -- TODO: isHeader not used atm
-    end
-
-    if section2 then
-        if self.selectedPreset then
-            text = ('Add-ons not in preset'):format(self.selectedPreset)
-        else
-            text = 'Add-ons'
-        end
-
-        text = _addRollUpDownIcon(2, text)
-        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[2][2], self.sectionStats[2][1])
-
-        data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 2, text = text})
-    end
-
-    if section3 then
-        -- TODO: isHeader not used atm
-        -- TODO: create header once
-        -- TODO: make special Table API to create headers like this
-
-        text = 'Libraries'
-        text = _addRollUpDownIcon(3, text)
-        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[3][2], self.sectionStats[3][1])
-
-        data[#data+1] = ZO_ScrollList_CreateDataEntry(4, {isHeader = true, typeId = 3, text = text})
-    end
-
-    -- self.scroll:Update(1, data)
-
     local function _f(...)
         local counter = 0
         local output = {...}
@@ -1179,7 +1446,78 @@ function addon:Update()
         return output
     end
 
-    self.sectionsBefore = _f(section1, section2, section3)
+    self.sectionsBefore = _f(section1, section2, section3)  -- TODO: rework
+
+    local function _addRollUpDownIcon(section, text)
+        local icon
+        if self.rolledUpSections[section] then
+            icon = zo_iconFormatInheritColor('/esoui/art/buttons/gamepad/gp_plus.dds', 16, 16)
+        else
+            icon = zo_iconFormatInheritColor('/esoui/art/buttons/gamepad/gp_minus.dds', 16, 16)
+        end
+
+        return icon..' '..text
+    end
+
+    local function _addFilteredOutInfo(section)
+        if self.rolledUpSections[section] then return end
+
+        local hidden = self.sectionStats[section][1] - includedStats[section]
+        if hidden > 0 then
+            data[#data+1] = ZO_ScrollList_CreateDataEntry(self.SECTION_MORE_INFO_TYPE, {hidden..' addon(s) filtered out', typeId = section})
+
+            if self.sectionsBefore[section+1] then
+                self.sectionsBefore[section+1] = self.sectionsBefore[section+1] + 1
+            end
+        end
+    end
+
+    local text
+    if section1 then
+        if currentPreset then
+            -- text = ('%s Preset Add-ons'):format(presetName)
+            -- text = 'Current Preset Add-ons'
+            text = ('Current Preset [%s] Add-ons'):format(presetName)
+        end
+
+        text = _addRollUpDownIcon(1, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[1][2], self.sectionStats[1][1])
+
+        data[#data+1] = ZO_ScrollList_CreateDataEntry(self.SECTION_HEADER_TYPE, {text, isHeader = true, typeId = 1})  -- TODO: isHeader not used atm
+
+        _addFilteredOutInfo(1)
+    end
+
+    if section2 then
+        if currentPreset then
+            text = ('Not in Current Preset'):format(presetName)
+        else
+            text = 'Add-ons'
+        end
+
+        text = _addRollUpDownIcon(2, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[2][2], self.sectionStats[2][1])
+
+        data[#data+1] = ZO_ScrollList_CreateDataEntry(self.SECTION_HEADER_TYPE, {text, isHeader = true, typeId = 2})
+
+        _addFilteredOutInfo(2)
+    end
+
+    if section3 then
+        -- TODO: isHeader not used atm
+        -- TODO: create header once
+        -- TODO: make special Table API to create headers like this
+
+        text = 'Libraries'
+        text = _addRollUpDownIcon(3, text)
+        text = text..SECTION_STATS_TEMPLATE_STRING:format(self.sectionStats[3][2], self.sectionStats[3][1])
+
+        data[#data+1] = ZO_ScrollList_CreateDataEntry(self.SECTION_HEADER_TYPE, {text, isHeader = true, typeId = 3})
+
+        _addFilteredOutInfo(3)
+    end
+
+    -- self.scroll:Update(1, data)
 
     self.scroll:Commit()
 end
@@ -1364,6 +1702,9 @@ function addon:Initialize()
 
     -- self:InitializeShowLibraryCheckbox()
 
+    self.presets = self.awsv.presets
+    self:InitializePresetControls()
+
     self:ReplaceMainMenuEntry()
 
     self.rolledUpSections = {
@@ -1376,6 +1717,17 @@ function addon:Initialize()
 
     self:CreateSettings()
     self:RegisterCreateTagDialog()
+end
+
+local DUMMY_PRESET = {['ImprovedPvPUI'] = true}
+function addon:GetCurrentPreset()
+    return self.awsv.presets[self.chsv.presetName]
+    -- return DUMMY_PRESET
+end
+
+function addon:SetCurrentPreset(presetName)
+    if not self.awsv.presets[presetName] then return end
+    self.chsv.presetName = presetName
 end
 
 function addon:ReplaceMainMenuEntry()
@@ -1510,9 +1862,9 @@ function addon:GetNotWhitelistAddonsActive()
 end
 
 function addon:RegisterCreateTagDialog()
-    self.createTagDialogue = 'IMP_ImprovedAddonList_CREATE_TAG_DIALOG'
+    self.createTagDialog = 'IMP_ImprovedAddonList_CREATE_TAG_DIALOG'
 
-    ZO_Dialogs_RegisterCustomDialog(self.createTagDialogue, {
+    ZO_Dialogs_RegisterCustomDialog(self.createTagDialog, {
         title = { text = 'Create Tag' },
         mainText = { text = 'Enter a new tag name:' },
         editBox = {
@@ -1540,7 +1892,7 @@ function addon:RegisterCreateTagDialog()
 end
 
 function addon:ShowCreateTagDialog()
-    ZO_Dialogs_ShowDialog(self.createTagDialogue)
+    ZO_Dialogs_ShowDialog(self.createTagDialog)
 end
 
 function addon:CreateSettings()
@@ -1567,7 +1919,7 @@ function addon:CreateSettings()
         },
         {
             type    = 'button',
-            name    = 'Delete tag',  -- TODO: confirmation dialogue
+            name    = 'Delete tag',  -- TODO: confirmation dialog
             -- width   = 'half',
             func    = function()
                 if not tagToDelete then return end

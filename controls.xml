@@ -72,6 +72,57 @@
                             </Controls>
                         </Control>
 
+                        <Control name="$(parent)Presets" resizeToFitDescendents="true">
+                            <Anchor point="TOPLEFT" relativeTo="$(parent)SearchContainer" relativePoint="BOTTOMLEFT" offsetY="8" />
+                            <Anchor point="TOPRIGHT" relativeTo="$(parent)GroupFilter" relativePoint="BOTTOMRIGHT" offsetY="8" />
+                            <Controls>
+                                <Label name="$(parent)Label" font="ZoFontHeader2" color="INTERFACE_COLOR_TYPE_TEXT_COLORS:INTERFACE_TEXT_COLOR_NORMAL" horizontalAlignment="LEFT" text="Presets">
+                                    <Anchor point="TOPLEFT" />
+                                </Label>
+                                <Control name="$(parent)Dropdown" inherits="ZO_ComboBox">
+                                    <Anchor point="TOPLEFT" relativeTo="$(parent)Label" relativePoint="BOTTOMLEFT" offsetY="4" />
+                                    <!-- <Anchor point="TOPRIGHT" relativeTo="$(parent)RootSpacer"/> -->
+                                </Control>
+
+                                <Button name="$(parent)CreateButton" inherits="ZO_PlusButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)Label" relativePoint="RIGHT" offsetX="4" />
+                                </Button>
+
+                                <Button name="$(parent)DeselectButton" hidden="true">
+                                    <Anchor point="LEFT" relativeTo="$(parent)Dropdown" relativePoint="RIGHT" offsetX="4" />
+                                    <Dimensions x="22" y="22"/>
+                                    <TextureCoords left="0.10" right="0.90" top="0.10" bottom="0.90"/>
+                                    <Textures
+                                        normal="/esoui/art/guild/gamepad/gp_guild_options_delete.dds"
+                                    />
+                                </Button>
+
+                                <Button name="$(parent)EditButton" hidden="true">
+                                    <Anchor point="LEFT" relativeTo="$(parent)DeselectButton" relativePoint="RIGHT" offsetX="4" />
+                                    <Dimensions x="22" y="22"/>
+                                    <TextureCoords left="0.10" right="0.90" top="0.10" bottom="0.90"/>
+                                    <Textures
+                                        normal="/esoui/art/miscellaneous/gamepad/gp_icon_locked32.dds"
+                                    />
+                                </Button>
+
+                                <!-- <Button name="$(parent)DeleteButton" inherits="ZO_MinusButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)CreateButton" relativePoint="RIGHT" offsetX="4" />
+                                </Button> -->
+
+                                <Button name="$(parent)DeleteButton" hidden="true">
+                                    <Anchor point="LEFT" relativeTo="$(parent)EditButton" relativePoint="RIGHT" offsetX="4" />
+                                    <Dimensions x="22" y="22"/>
+                                    <TextureCoords left="0.15625" right="0.84375" top="0.15625" bottom="0.84375"/>
+                                    <Textures
+                                        normal="/esoui/art/inventory/inventory_tabicon_trash_up.dds"
+                                        pressed="/esoui/art/inventory/inventory_tabicon_trash_down.dds"
+                                        mouseOver="/esoui/art/inventory/inventory_tabicon_trash_over.dds"
+                                    />
+                                </Button>
+                            </Controls>
+                        </Control>
+
                         <!-- <Control name="$(parent)ShowLibraries" resizeToFitDescendents="true">
                             <Anchor point="TOPLEFT" relativeTo="$(parent)SearchContainer" relativePoint="BOTTOMLEFT" />
                             <Controls>

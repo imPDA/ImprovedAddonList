@@ -2,6 +2,7 @@
 {
     "Lua.diagnostics.globals": [
         "AddCustomMenuItem",
+        "AddCustomSubMenuItem",
         "LibCustomMenu",
         "ZO_Tooltips_HideTextTooltip",
         "LibScrollList",
@@ -13,5 +14,8 @@
         "ZO_CheckButton_SetToggleFunction",
         "LibAddonMenu2",
         "IMP_ImprovedAddonList",
+        "ZO_SelectableLabel_OnMouseEnter",
+        "ZO_SelectableLabel_OnMouseExit",
+        "ZO_SelectableLabel_OnInitialized",
     ]
 }
